@@ -16,6 +16,8 @@ create table if not exists public.libros (
   sinopsis      text,
   -- Lista de personajes: [{"nombre": "...", "resumen": "..."}]
   personajes    jsonb not null default '[]'::jsonb,
+  leido         boolean not null default false,
+  notas         text,
   creado        timestamptz not null default now(),
   actualizado   timestamptz not null default now()
 );

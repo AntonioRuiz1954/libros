@@ -15,8 +15,10 @@ Esta guía te lleva de cero a tener tu web funcionando en internet, gratis y sin
 | `index.html` | La página principal |
 | `css/estilos.css` | El aspecto (colores, tamaños) |
 | `js/app.js` | El funcionamiento. No hace falta tocarlo |
+| `js/importar-epub.js` y `js/jszip.min.js` | Leen tus epub para importarlos |
 | `js/config.js` | **El único archivo que tendrás que editar** (paso 5) |
 | `supabase/esquema.sql` | Crea la base de datos (paso 3) |
+| `supabase/actualizacion-1.sql` | Añade «Leído» y «Mis notas» a una base de datos ya creada |
 | `GUIA.md` | Esta guía |
 
 ---
@@ -148,6 +150,15 @@ Guárdala en favoritos. En el móvil puedes usar *Añadir a pantalla de inicio* 
 - **Ficha:** al pulsar un libro ves todos sus datos y los demás libros de la misma serie.
 - **Número en la serie:** admite decimales (por ejemplo `2.5` para una novela corta entre el 2 y el 3).
 
+### Importar tus libros electrónicos
+1. Pulsa **Importar carpeta**.
+2. Elige qué libros cuentan como leídos: los que llevan «leido» o «malo» en el nombre del archivo, todos los de la carpeta o ninguno.
+3. Pulsa **Elegir carpeta…** y selecciona la carpeta (también lee las subcarpetas). El navegador te preguntará si quieres «subir» los archivos: en realidad no se sube nada, solo se leen en tu ordenador. Acepta.
+4. Revisa la lista. Los libros que ya tenías aparecen desmarcados, para no duplicarlos.
+5. Pulsa **Importar**.
+
+Qué se rellena solo: título, autor, sinopsis y serie salen del propio epub; el año, la serie (si el epub no la trae) y «leído» o «malo» salen del nombre del archivo. «MALO» y «MUY MALO» van a **Mis notas**. Si algún dato no queda bien, corrígelo desde la ficha con **Editar**.
+
 ---
 
 ## Mantenimiento
@@ -187,3 +198,13 @@ En Supabase: **Authentication** → **Users** → los tres puntos junto a tu usu
 | Error al cargar tras días sin usarla | El proyecto está pausado. Mira «Si llevas más de una semana sin usarla». |
 | La web de GitHub muestra «404» | Espera unos minutos. Si sigue, comprueba que `index.html` está en la raíz del repositorio y no dentro de una subcarpeta. |
 | La web se ve sin estilos | Las carpetas `css` y `js` no se subieron bien. Súbelas de nuevo. |
+
+---
+
+## Actualización 1: «Leído», «Mis notas» e «Importar carpeta»
+
+Si ya tenías la web funcionando antes de esta actualización:
+
+1. **Supabase:** en **SQL Editor** → **New query**, pega el contenido de `supabase/actualizacion-1.sql` y pulsa **Run**. Debe salir «Success. No rows returned».
+2. **GitHub:** en tu repositorio `libros`, pulsa **Add file** → **Upload files** y arrastra el *contenido* de la carpeta de la actualización. **No** incluye `js/config.js`, así que tus claves no se tocan. Pulsa **Commit changes**.
+3. Espera un par de minutos, abre tu web y pulsa **Ctrl + F5**.

@@ -111,7 +111,12 @@ textarea { resize: vertical; }
   margin-bottom: .75rem;
 }
 @media (min-width: 700px) {
-  .filtros { grid-template-columns: minmax(200px, 1.4fr) repeat(4, minmax(0, 1fr)) auto; }
+  .filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .filtros #f-texto { grid-column: 1 / -1; }
+}
+@media (min-width: 1000px) {
+  .filtros { grid-template-columns: minmax(220px, 1.6fr) repeat(5, minmax(0, 1fr)) auto; }
+  .filtros #f-texto { grid-column: auto; }
 }
 
 .rejilla { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
@@ -137,7 +142,8 @@ textarea { resize: vertical; }
 .libro:hover .inicial { transform: rotate(-8deg) scale(1.08); }
 .libro h2 { font-size: 1.05rem; margin: 0 0 .35rem; }
 .libro p { margin: 0; font-size: .92rem; }
-.libro .serie { color: var(--color); font-weight: 600; font-size: .85rem; }
+.libro .serie { color: hsl(var(--tono, 245) 70% 36%); font-weight: 600; font-size: .85rem; }
+@media (prefers-color-scheme: dark) { .libro .serie { color: hsl(var(--tono, 245) 70% 72%); } }
 .libro .autor { color: var(--suave); margin-top: .25rem; }
 .vacio { grid-column: 1 / -1; text-align: center; padding: 2.5rem 0; color: var(--suave); }
 
@@ -198,3 +204,33 @@ section.tarjeta:has(#form-libro) { max-width: 780px; margin: 0 auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Leído / notas */
+.libro .etiquetas { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .55rem; }
+.etiqueta {
+  display: inline-flex; align-items: center; gap: .2rem; font-size: .75rem; font-weight: 600;
+  padding: .12rem .55rem; border-radius: 999px; background: var(--fondo); color: var(--suave);
+  border: 1px solid var(--borde); font-family: inherit; line-height: 1.5;
+}
+.etiqueta-leido { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.etiqueta-nota { background: color-mix(in srgb, #f59e0b 14%, transparent); color: #a15c00; border-color: color-mix(in srgb, #f59e0b 35%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .etiqueta-nota { color: #f7c46b; } }
+.etiqueta-boton { cursor: pointer; font-size: .85rem; padding: .25rem .75rem; transition: transform .12s; }
+.etiqueta-boton:hover { transform: scale(1.05); }
+.casilla { display: flex !important; align-items: center; gap: .6rem; font-weight: 600; cursor: pointer; }
+.casilla input { width: 1.2rem; height: 1.2rem; min-height: 0; accent-color: var(--acento); }
+
+/* Importar carpeta */
+.importar { max-width: 1100px; margin: 0 auto; }
+.importar h2 { margin-top: 1.5rem; font-size: 1.15rem; }
+.elegir-carpeta { justify-self: start; font-weight: 600 !important; }
+.progreso { margin-top: 1.25rem; }
+.barra { height: 10px; border-radius: 999px; background: var(--acento-suave); overflow: hidden; }
+.barra > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--acento), var(--acento-2)); transition: width .2s; }
+.tabla-contenedor { overflow-x: auto; margin-top: 1rem; border: 1px solid var(--borde); border-radius: 8px; max-height: 70vh; }
+.tabla { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.tabla th { position: sticky; top: 0; background: var(--acento-suave); color: var(--acento); text-align: left; padding: .5rem .6rem; white-space: nowrap; }
+.tabla td { padding: .45rem .6rem; border-top: 1px solid var(--borde); vertical-align: top; }
+.tabla td input { width: 1.1rem; height: 1.1rem; min-height: 0; accent-color: var(--acento); }
+.tabla tr.repetido td { opacity: .55; }
+details { margin: .5rem 0; }

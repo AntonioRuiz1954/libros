@@ -46,6 +46,8 @@
       autor: txt(l.autor),
       anio: num(l.anio) === null ? null : Math.trunc(num(l.anio)),
       sinopsis: txt(l.sinopsis),
+      leido: l.leido === true || l.leido === "true" || l.leido === "on",
+      notas: txt(l.notas),
       personajes: (Array.isArray(l.personajes) ? l.personajes : [])
         .map((p) => ({ nombre: String(p.nombre ?? "").trim(), resumen: String(p.resumen ?? "").trim() }))
         .filter((p) => p.nombre || p.resumen),
@@ -59,7 +61,7 @@
   const ejemplos = [
     {
       titulo: "La Comunidad del Anillo", serie: "El Señor de los Anillos", numero_serie: 1,
-      autor: "J. R. R. Tolkien", anio: 1954,
+      autor: "J. R. R. Tolkien", anio: 1954, leido: true,
       sinopsis: "Frodo Bolsón hereda un anillo que resulta ser el Anillo Único del Señor Oscuro Sauron. Para destruirlo, parte de la Comarca con un grupo de compañeros rumbo a Mordor.",
       personajes: [
         { nombre: "Frodo Bolsón", resumen: "Hobbit de la Comarca, portador del Anillo." },
@@ -78,7 +80,7 @@
     },
     {
       titulo: "Don Quijote de la Mancha", serie: null, numero_serie: null,
-      autor: "Miguel de Cervantes", anio: 1605,
+      autor: "Miguel de Cervantes", anio: 1605, leido: true, notas: "Releer algún día.",
       sinopsis: "Un hidalgo manchego enloquece de tanto leer libros de caballerías y sale a recorrer los caminos como caballero andante.",
       personajes: [
         { nombre: "Don Quijote", resumen: "Alonso Quijano, hidalgo que se cree caballero andante." },
@@ -126,7 +128,7 @@
     },
   };
 
-  const COLUMNAS = "id,titulo,serie,numero_serie,autor,anio,sinopsis,personajes";
+  const COLUMNAS = "id,titulo,serie,numero_serie,autor,anio,sinopsis,personajes,leido,notas";
   const datosSupabase = {
     async sesion() {
       const { data } = await sb.auth.getSession();
@@ -173,7 +175,7 @@
 
   // ---------- Estado ----------
   let libros = [];
-  const filtros = { texto: "", autor: "", serie: "", anio: "", orden: "titulo" };
+  const filtros = { texto: "", autor: "", serie: "", anio: "", estado: "", orden: "titulo" };
 
   async function recargar() {
     libros = await datos.listar();
@@ -231,11 +233,16 @@
 
     app.innerHTML = `
       <section class="filtros">
-        <input type="search" id="f-texto" placeholder="Buscar por título, autor, serie, sinopsis o personaje…"
+        <input type="search" id="f-texto" placeholder="Buscar por título, autor, serie, sinopsis, personaje o notas…"
                value="${esc(filtros.texto)}" aria-label="Buscar">
         <select id="f-autor" aria-label="Autor">${opciones(autores, filtros.autor, "Todos los autores")}</select>
         <select id="f-serie" aria-label="Serie">${opciones(series, filtros.serie, "Todas las series")}</select>
         <select id="f-anio" aria-label="Año">${opciones(anios, filtros.anio, "Todos los años")}</select>
+        <select id="f-estado" aria-label="Leído o pendiente">
+          <option value="">Leídos y pendientes</option>
+          <option value="leido">Solo leídos</option>
+          <option value="pendiente">Solo pendientes</option>
+        </select>
         <select id="f-orden" aria-label="Ordenar">
           <option value="titulo">Ordenar por título</option>
           <option value="autor">Ordenar por autor</option>
@@ -249,6 +256,7 @@
       <section id="resultados" class="rejilla"></section>`;
 
     document.getElementById("f-orden").value = filtros.orden;
+    document.getElementById("f-estado").value = filtros.estado;
 
     const enlazar = (id, campo, evento = "change") => {
       document.getElementById(id).addEventListener(evento, (e) => {
@@ -260,9 +268,10 @@
     enlazar("f-autor", "autor");
     enlazar("f-serie", "serie");
     enlazar("f-anio", "anio");
+    enlazar("f-estado", "estado");
     enlazar("f-orden", "orden");
     document.getElementById("f-limpiar").addEventListener("click", () => {
-      Object.assign(filtros, { texto: "", autor: "", serie: "", anio: "", orden: "titulo" });
+      Object.assign(filtros, { texto: "", autor: "", serie: "", anio: "", estado: "", orden: "titulo" });
       vistaLista();
     });
 
@@ -275,9 +284,11 @@
       if (filtros.autor && l.autor !== filtros.autor) return false;
       if (filtros.serie && l.serie !== filtros.serie) return false;
       if (filtros.anio && String(l.anio) !== String(filtros.anio)) return false;
+      if (filtros.estado === "leido" && !l.leido) return false;
+      if (filtros.estado === "pendiente" && l.leido) return false;
       if (!t) return true;
       const pj = (l.personajes || []).map((p) => p.nombre + " " + p.resumen).join(" ");
-      return normal([l.titulo, l.autor, l.serie, l.sinopsis, pj].join(" ")).includes(t);
+      return normal([l.titulo, l.autor, l.serie, l.sinopsis, l.notas, pj].join(" ")).includes(t);
     });
     const porSerie = (a, b) => comparar(a.serie, b.serie) || (a.numero_serie ?? 0) - (b.numero_serie ?? 0) || comparar(a.titulo, b.titulo);
     const orden = {
@@ -331,6 +342,7 @@
         <h2>${esc(l.titulo)}</h2>
         ${l.serie ? `<p class="serie">${esc(textoSerie(l))}</p>` : ""}
         <p class="autor">${esc(l.autor || "Autor desconocido")}${l.anio ? ` · ${esc(l.anio)}` : ""}</p>
+        <p class="etiquetas">${l.leido ? `<span class="etiqueta etiqueta-leido">✓ Leído</span>` : `<span class="etiqueta">Pendiente</span>`}${l.notas ? `<span class="etiqueta etiqueta-nota" title="${esc(l.notas)}">${esc(l.notas.length > 24 ? l.notas.slice(0, 22) + "…" : l.notas)}</span>` : ""}</p>
       </a>`).join("");
   }
 
@@ -355,7 +367,12 @@
           ${l.autor ? `<div><dt>Autor</dt><dd>${esc(l.autor)}</dd></div>` : ""}
           ${l.serie ? `<div><dt>Serie</dt><dd>${esc(textoSerie(l))}</dd></div>` : ""}
           ${l.anio ? `<div><dt>Año de publicación</dt><dd>${esc(l.anio)}</dd></div>` : ""}
+          <div><dt>Estado</dt><dd>
+            <button type="button" id="btn-estado" class="etiqueta etiqueta-boton ${l.leido ? "etiqueta-leido" : ""}" title="Pulsa para cambiar">
+              ${l.leido ? "✓ Leído" : "Pendiente"}
+            </button></dd></div>
         </dl>
+        ${l.notas ? `<h2>Mis notas</h2>${parrafos(l.notas)}` : ""}
         <h2>Sinopsis</h2>
         ${l.sinopsis ? parrafos(l.sinopsis) : `<p class="suave">Sin sinopsis.</p>`}
         <h2>Personajes</h2>
@@ -374,6 +391,19 @@
           <button type="button" id="btn-no" class="boton">Cancelar</button>
         </div>
       </article>`;
+
+    document.getElementById("btn-estado").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await datos.guardar({ leido: !l.leido }, l.id);
+        await recargar();
+        avisar(!l.leido ? "Marcado como leído." : "Marcado como pendiente.");
+        vistaFicha(id);
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        avisar("No se pudo cambiar: " + (err.message || err), "error");
+      }
+    });
 
     const conf = document.getElementById("confirmar");
     document.getElementById("btn-borrar").addEventListener("click", () => { conf.hidden = false; });
@@ -402,7 +432,7 @@
   }
 
   function vistaFormulario(id) {
-    const l = id ? buscar(id) : { titulo: "", serie: "", numero_serie: "", autor: "", anio: "", sinopsis: "", personajes: [] };
+    const l = id ? buscar(id) : { titulo: "", serie: "", numero_serie: "", autor: "", anio: "", sinopsis: "", personajes: [], leido: false, notas: "" };
     if (!l) { app.innerHTML = `<p class="vacio">No se encontró el libro. <a href="#/">Volver a la lista</a></p>`; return; }
 
     const sugerencias = (campo) => unicos(campo).sort(comparar).map((v) => `<option value="${esc(v)}">`).join("");
@@ -434,6 +464,12 @@
           <label>Sinopsis
             <textarea name="sinopsis" rows="6">${esc(l.sinopsis)}</textarea>
           </label>
+          <label class="casilla">
+            <input type="checkbox" name="leido"${l.leido ? " checked" : ""}> Ya lo he leído
+          </label>
+          <label>Mis notas
+            <textarea name="notas" rows="3" placeholder="Tu opinión, si te gustó, a quién se lo prestaste…">${esc(l.notas)}</textarea>
+          </label>
           <fieldset>
             <legend>Personajes</legend>
             <div id="personajes">${(l.personajes || []).map(filaPersonaje).join("")}</div>
@@ -462,6 +498,7 @@
       const libro = limpiarLibro({
         titulo: f.get("titulo"), autor: f.get("autor"), anio: f.get("anio"),
         serie: f.get("serie"), numero_serie: f.get("numero_serie"), sinopsis: f.get("sinopsis"),
+        leido: f.get("leido") === "on", notas: f.get("notas"),
         personajes: [...caja.querySelectorAll(".personaje")].map((d) => ({
           nombre: d.querySelector(".pj-nombre").value,
           resumen: d.querySelector(".pj-resumen").value,
@@ -481,6 +518,143 @@
     });
 
     app.querySelector('input[name="titulo"]').focus();
+  }
+
+
+  // ---------- Importar desde una carpeta de libros electrónicos ----------
+  function claveLibro(l) {
+    return normal(l.titulo) + "|" + normal(l.autor);
+  }
+
+  function vistaImportar() {
+    app.innerHTML = `
+      <p><a href="#/" class="volver">← Volver a la lista</a></p>
+      <section class="tarjeta importar">
+        <h1>Importar libros electrónicos</h1>
+        <p>Elige una carpeta con tus libros en formato <strong>epub</strong> (también lee las subcarpetas).
+           Los libros <strong>no se suben</strong> a ningún sitio: la web solo lee en tu ordenador su título, autor,
+           sinopsis, serie y año, y te enseña la lista para que la revises antes de guardarla.</p>
+        <div class="formulario">
+          <label>¿Cuáles están leídos?
+            <select id="imp-leido">
+              <option value="nombre">Los que tienen «leido» o «malo» en el nombre del archivo</option>
+              <option value="todos">Todos los de esta carpeta</option>
+              <option value="ninguno">Ninguno</option>
+            </select>
+          </label>
+          <label class="boton boton-principal elegir-carpeta" for="imp-carpeta">📁 Elegir carpeta…</label>
+          <input type="file" id="imp-carpeta" webkitdirectory directory multiple hidden>
+        </div>
+        <div id="imp-progreso" class="progreso" hidden>
+          <div class="barra"><div id="imp-barra"></div></div>
+          <p id="imp-texto" class="suave"></p>
+        </div>
+        <div id="imp-resultado"></div>
+      </section>`;
+
+    const entrada = document.getElementById("imp-carpeta");
+    entrada.addEventListener("change", async () => {
+      const archivos = [...entrada.files];
+      if (!archivos.length) return;
+      if (!window.JSZip || !window.LeerEpubs) {
+        avisar("No se pudo cargar el lector de epub. Recarga la página.", "error");
+        return;
+      }
+      const modo = document.getElementById("imp-leido").value;
+      const prog = document.getElementById("imp-progreso");
+      const barra = document.getElementById("imp-barra");
+      const texto = document.getElementById("imp-texto");
+      const resultado = document.getElementById("imp-resultado");
+      resultado.innerHTML = "";
+      prog.hidden = false;
+      texto.textContent = "Leyendo libros…";
+
+      const { libros: leidos, ignorados, errores } = await window.LeerEpubs.analizar(archivos, (h, t) => {
+        barra.style.width = Math.round((h / t) * 100) + "%";
+        texto.textContent = `Leyendo libros… ${h} de ${t}`;
+      });
+      prog.hidden = true;
+      entrada.value = "";
+
+      if (modo === "todos") leidos.forEach((l) => { l.leido = true; });
+      if (modo === "ninguno") leidos.forEach((l) => { l.leido = false; });
+
+      const existentes = new Set(libros.map(claveLibro));
+      const vistos = new Set();
+      for (const l of leidos) {
+        const k = claveLibro(l);
+        l._duplicado = existentes.has(k) ? "Ya está en tu biblioteca" : vistos.has(k) ? "Repetido en la carpeta" : null;
+        vistos.add(k);
+      }
+      pintarRevision(leidos, ignorados, errores);
+    });
+  }
+
+  function pintarRevision(lista, ignorados, errores) {
+    const resultado = document.getElementById("imp-resultado");
+    if (!lista.length) {
+      resultado.innerHTML = `<p class="error">No se encontró ningún archivo epub en esa carpeta.</p>`;
+      return;
+    }
+    const nuevos = lista.filter((l) => !l._duplicado).length;
+    resultado.innerHTML = `
+      <h2>Revisa la lista</h2>
+      <p>Se han encontrado <strong>${lista.length}</strong> libros${nuevos < lista.length ? `, de los que <strong>${lista.length - nuevos}</strong> ya estaban y se saltarán` : ""}.
+         ${ignorados ? `Se han ignorado ${ignorados} archivos que no son epub.` : ""}
+         Desmarca los que no quieras importar. Después podrás corregir cualquier dato desde la ficha del libro.</p>
+      ${errores.length ? `<details class="suave"><summary>${errores.length} archivos no se pudieron leer por dentro (se importan con los datos del nombre)</summary><ul>${errores.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></details>` : ""}
+      <div class="acciones">
+        <button type="button" id="imp-guardar" class="boton boton-principal">Importar <span id="imp-n">${nuevos}</span> libros</button>
+        <button type="button" id="imp-todos" class="boton">Marcar todos</button>
+        <button type="button" id="imp-nada" class="boton">Desmarcar todos</button>
+      </div>
+      <div class="tabla-contenedor">
+        <table class="tabla">
+          <thead><tr><th></th><th>Título</th><th>Autor</th><th>Serie</th><th>Año</th><th>Leído</th><th>Notas</th><th>Sinopsis</th></tr></thead>
+          <tbody>${lista.map((l, i) => `
+            <tr class="${l._duplicado ? "repetido" : ""}" title="${esc(l._archivo)}">
+              <td><input type="checkbox" class="imp-sel" data-i="${i}"${l._duplicado ? "" : " checked"} aria-label="Importar"></td>
+              <td>${esc(l.titulo)}${l._duplicado ? `<br><small class="suave">${esc(l._duplicado)}</small>` : ""}</td>
+              <td>${esc(l.autor || "")}</td>
+              <td>${esc(l.serie || "")}${l.serie && l.numero_serie != null ? ` <small class="suave">nº ${esc(l.numero_serie)}</small>` : ""}</td>
+              <td>${esc(l.anio || "")}</td>
+              <td>${l.leido ? "✓" : ""}</td>
+              <td>${esc(l.notas || "")}</td>
+              <td>${l.sinopsis ? "Sí" : `<span class="suave">No</span>`}</td>
+            </tr>`).join("")}</tbody>
+        </table>
+      </div>`;
+
+    const contar = () => {
+      const n = resultado.querySelectorAll(".imp-sel:checked").length;
+      document.getElementById("imp-n").textContent = n;
+      document.getElementById("imp-guardar").disabled = n === 0;
+    };
+    resultado.addEventListener("change", (e) => { if (e.target.classList.contains("imp-sel")) contar(); });
+    document.getElementById("imp-todos").addEventListener("click", () => {
+      resultado.querySelectorAll(".imp-sel").forEach((c) => { c.checked = true; }); contar();
+    });
+    document.getElementById("imp-nada").addEventListener("click", () => {
+      resultado.querySelectorAll(".imp-sel").forEach((c) => { c.checked = false; }); contar();
+    });
+    contar();
+
+    document.getElementById("imp-guardar").addEventListener("click", async (e) => {
+      const elegidos = [...resultado.querySelectorAll(".imp-sel:checked")].map((c) => limpiarLibro(lista[Number(c.dataset.i)]));
+      if (!elegidos.length) return;
+      e.target.disabled = true;
+      e.target.textContent = "Guardando…";
+      try {
+        await datos.guardarVarios(elegidos);
+        await recargar();
+        avisar(`Importados ${elegidos.length} libros.`);
+        location.hash = "#/";
+      } catch (err) {
+        e.target.disabled = false;
+        e.target.textContent = "Reintentar";
+        avisar("No se pudo importar: " + (err.message || err), "error");
+      }
+    });
   }
 
   // ---------- Copia de seguridad ----------
@@ -532,6 +706,7 @@
     if (ruta[0] === "libro" && ruta[1]) return vistaFicha(decodeURIComponent(ruta[1]));
     if (ruta[0] === "editar" && ruta[1]) return vistaFormulario(decodeURIComponent(ruta[1]));
     if (ruta[0] === "nuevo") return vistaFormulario(null);
+    if (ruta[0] === "importar") return vistaImportar();
     return vistaLista();
   }
 
