@@ -47,6 +47,7 @@
       anio: num(l.anio) === null ? null : Math.trunc(num(l.anio)),
       sinopsis: txt(l.sinopsis),
       leido: l.leido === true || l.leido === "true" || l.leido === "on",
+      deseado: l.deseado === true || l.deseado === "true" || l.deseado === "on",
       notas: txt(l.notas),
       personajes: (Array.isArray(l.personajes) ? l.personajes : [])
         .map((p) => ({ nombre: String(p.nombre ?? "").trim(), resumen: String(p.resumen ?? "").trim() }))
@@ -87,6 +88,12 @@
         { nombre: "Sancho Panza", resumen: "Labrador que lo acompaña como escudero." },
       ],
     },
+    {
+      titulo: "El retorno del Rey", serie: "El Señor de los Anillos", numero_serie: 3,
+      autor: "J. R. R. Tolkien", anio: 1955, deseado: true, notas: "Buscar la edición de bolsillo.",
+      sinopsis: "Última parte de la historia: la guerra por la Tierra Media llega a su fin.",
+      personajes: [],
+    },
   ];
 
   const datosDemo = {
@@ -126,9 +133,17 @@
     async borrar(id) {
       this.escribir(this.leer().filter((l) => String(l.id) !== String(id)));
     },
+    async borrarVarios(ids) {
+      const quitar = new Set(ids.map(String));
+      this.escribir(this.leer().filter((l) => !quitar.has(String(l.id))));
+    },
+    async cambiarVarios(ids, cambios) {
+      const elegidos = new Set(ids.map(String));
+      this.escribir(this.leer().map((l) => (elegidos.has(String(l.id)) ? { ...l, ...cambios } : l)));
+    },
   };
 
-  const COLUMNAS = "id,titulo,serie,numero_serie,autor,anio,sinopsis,personajes,leido,notas";
+  const COLUMNAS = "id,titulo,serie,numero_serie,autor,anio,sinopsis,personajes,leido,notas,deseado";
   const datosSupabase = {
     async sesion() {
       const { data } = await sb.auth.getSession();
@@ -169,17 +184,38 @@
       const { error } = await sb.from("libros").delete().eq("id", id);
       if (error) throw error;
     },
+    // De 200 en 200 para no hacer peticiones demasiado largas.
+    async borrarVarios(ids) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error } = await sb.from("libros").delete().in("id", ids.slice(i, i + 200));
+        if (error) throw error;
+      }
+    },
+    async cambiarVarios(ids, cambios) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error } = await sb.from("libros").update(cambios).in("id", ids.slice(i, i + 200));
+        if (error) throw error;
+      }
+    },
   };
 
   const datos = MODO_DEMO ? datosDemo : datosSupabase;
 
   // ---------- Estado ----------
   let libros = [];
-  const filtros = { texto: "", autor: "", serie: "", anio: "", estado: "", orden: "titulo" };
+  const FILTROS_VACIOS = { texto: "", autor: "", serie: "", anio: "", estado: "", orden: "titulo" };
+  const filtros = { ...FILTROS_VACIOS };
+  let listaActual = "biblioteca";   // "biblioteca" o "deseos"
+  let modoSeleccion = false;
+  const seleccion = new Set();      // ids de los libros marcados
 
   async function recargar() {
     libros = await datos.listar();
   }
+
+  const esDeseo = (l) => l.deseado === true;
+  const deLaLista = (cual) => libros.filter((l) => esDeseo(l) === (cual === "deseos"));
+  const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
   // ---------- Vistas ----------
   function vistaEntrar(error) {
@@ -222,27 +258,43 @@
       .join("");
   }
 
-  function unicos(campo) {
-    return [...new Set(libros.map((l) => l[campo]).filter((v) => v !== null && v !== undefined && v !== ""))];
+  function unicos(campo, lista = libros) {
+    return [...new Set(lista.map((l) => l[campo]).filter((v) => v !== null && v !== undefined && v !== ""))];
   }
 
-  function vistaLista() {
-    const autores = unicos("autor").sort(comparar);
-    const series = unicos("serie").sort(comparar);
-    const anios = unicos("anio").sort((a, b) => b - a);
+  function vistaLista(cual = "biblioteca") {
+    if (cual !== listaActual) {
+      // Al cambiar de lista se empieza de cero: sin filtros ni selección.
+      Object.assign(filtros, FILTROS_VACIOS);
+      modoSeleccion = false;
+      seleccion.clear();
+    }
+    listaActual = cual;
+    const deseos = cual === "deseos";
+    const propios = deLaLista(cual);
+    const autores = unicos("autor", propios).sort(comparar);
+    const series = unicos("serie", propios).sort(comparar);
+    const anios = unicos("anio", propios).sort((a, b) => b - a);
+    const nBib = deLaLista("biblioteca").length;
+    const nDes = deLaLista("deseos").length;
 
     app.innerHTML = `
-      <section class="filtros">
+      <nav class="pestanas" aria-label="Listas">
+        <a href="#/" class="pestana${deseos ? "" : " activa"}">📚 Mi biblioteca <span class="cuenta">${nBib}</span></a>
+        <a href="#/deseos" class="pestana pestana-deseos${deseos ? " activa" : ""}">★ Lista de deseos <span class="cuenta">${nDes}</span></a>
+      </nav>
+      ${deseos ? `<p class="suave explicacion">Libros que quieres leer pero todavía no tienes. Cuando consigas uno, ábrelo y pulsa «Ya lo tengo».</p>` : ""}
+      <section class="filtros${deseos ? " filtros-deseos" : ""}">
         <input type="search" id="f-texto" placeholder="Buscar por título, autor, serie, sinopsis, personaje o notas…"
                value="${esc(filtros.texto)}" aria-label="Buscar">
         <select id="f-autor" aria-label="Autor">${opciones(autores, filtros.autor, "Todos los autores")}</select>
         <select id="f-serie" aria-label="Serie">${opciones(series, filtros.serie, "Todas las series")}</select>
         <select id="f-anio" aria-label="Año">${opciones(anios, filtros.anio, "Todos los años")}</select>
-        <select id="f-estado" aria-label="Leído o pendiente">
+        ${deseos ? "" : `<select id="f-estado" aria-label="Leído o pendiente">
           <option value="">Leídos y pendientes</option>
           <option value="leido">Solo leídos</option>
           <option value="pendiente">Solo pendientes</option>
-        </select>
+        </select>`}
         <select id="f-orden" aria-label="Ordenar">
           <option value="titulo">Ordenar por título</option>
           <option value="autor">Ordenar por autor</option>
@@ -252,11 +304,24 @@
         </select>
         <button type="button" id="f-limpiar" class="boton boton-suave">Limpiar</button>
       </section>
-      <p id="contador" class="suave"></p>
-      <section id="resultados" class="rejilla"></section>`;
+      <div class="barra-lista">
+        <p id="contador" class="suave"></p>
+        <button type="button" id="btn-seleccionar" class="boton boton-suave">☑ Seleccionar varios</button>
+      </div>
+      <section id="resultados" class="rejilla"></section>
+      <div id="barra-sel" class="barra-seleccion" hidden>
+        <p class="sel-n"><strong id="sel-n">0</strong> <span id="sel-txt">seleccionados</span></p>
+        <div class="sel-botones">
+          <button type="button" id="sel-todos" class="boton">Marcar todos los que se ven</button>
+          <button type="button" id="sel-ninguno" class="boton">Desmarcar</button>
+          ${deseos ? `<button type="button" id="sel-mover" class="boton boton-principal">✓ Ya los tengo</button>` : ""}
+          <button type="button" id="sel-borrar" class="boton boton-peligro">🗑 Borrar</button>
+          <button type="button" id="sel-cerrar" class="boton boton-suave">Terminar</button>
+        </div>
+      </div>`;
 
     document.getElementById("f-orden").value = filtros.orden;
-    document.getElementById("f-estado").value = filtros.estado;
+    if (!deseos) document.getElementById("f-estado").value = filtros.estado;
 
     const enlazar = (id, campo, evento = "change") => {
       document.getElementById(id).addEventListener(evento, (e) => {
@@ -268,19 +333,140 @@
     enlazar("f-autor", "autor");
     enlazar("f-serie", "serie");
     enlazar("f-anio", "anio");
-    enlazar("f-estado", "estado");
+    if (!deseos) enlazar("f-estado", "estado");
     enlazar("f-orden", "orden");
     document.getElementById("f-limpiar").addEventListener("click", () => {
-      Object.assign(filtros, { texto: "", autor: "", serie: "", anio: "", estado: "", orden: "titulo" });
-      vistaLista();
+      Object.assign(filtros, FILTROS_VACIOS);
+      vistaLista(cual);
     });
 
+    // ----- Selección de varios libros -----
+    const caja = document.getElementById("resultados");
+    document.getElementById("btn-seleccionar").addEventListener("click", () => cambiarModoSeleccion(!modoSeleccion));
+    document.getElementById("sel-cerrar").addEventListener("click", () => cambiarModoSeleccion(false));
+    caja.addEventListener("click", (e) => {
+      if (!modoSeleccion) return;
+      const tarjeta = e.target.closest(".libro");
+      if (!tarjeta) return;
+      e.preventDefault();
+      const id = tarjeta.dataset.id;
+      if (seleccion.has(id)) seleccion.delete(id); else seleccion.add(id);
+      tarjeta.classList.toggle("seleccionado", seleccion.has(id));
+      tarjeta.setAttribute("aria-pressed", seleccion.has(id));
+      contarSeleccion();
+    });
+    document.getElementById("sel-todos").addEventListener("click", () => {
+      caja.querySelectorAll(".libro").forEach((t) => { seleccion.add(t.dataset.id); t.classList.add("seleccionado"); t.setAttribute("aria-pressed", "true"); });
+      contarSeleccion();
+    });
+    document.getElementById("sel-ninguno").addEventListener("click", () => {
+      seleccion.clear();
+      caja.querySelectorAll(".libro").forEach((t) => { t.classList.remove("seleccionado"); t.setAttribute("aria-pressed", "false"); });
+      contarSeleccion();
+    });
+    document.getElementById("sel-borrar").addEventListener("click", confirmarBorrarVarios);
+    if (deseos) document.getElementById("sel-mover").addEventListener("click", pasarABiblioteca);
+
     pintarResultados();
+    cambiarModoSeleccion(modoSeleccion);
+  }
+
+  function cambiarModoSeleccion(activo) {
+    modoSeleccion = activo;
+    if (!activo) seleccion.clear();
+    const btn = document.getElementById("btn-seleccionar");
+    btn.textContent = activo ? "✕ Dejar de seleccionar" : "☑ Seleccionar varios";
+    btn.classList.toggle("activo", activo);
+    document.getElementById("barra-sel").hidden = !activo;
+    const caja = document.getElementById("resultados");
+    caja.classList.toggle("seleccionando", activo);
+    caja.querySelectorAll(".libro").forEach((t) => {
+      t.classList.toggle("seleccionado", seleccion.has(t.dataset.id));
+      if (activo) t.setAttribute("aria-pressed", seleccion.has(t.dataset.id)); else t.removeAttribute("aria-pressed");
+    });
+    document.body.classList.toggle("con-barra-seleccion", activo);
+    contarSeleccion();
+  }
+
+  function contarSeleccion() {
+    const n = seleccion.size;
+    const elN = document.getElementById("sel-n");
+    if (!elN) return;
+    elN.textContent = n;
+    document.getElementById("sel-txt").textContent = n === 1 ? "libro seleccionado" : "libros seleccionados";
+    document.getElementById("sel-borrar").disabled = n === 0;
+    const mover = document.getElementById("sel-mover");
+    if (mover) mover.disabled = n === 0;
+  }
+
+  function librosSeleccionados() {
+    return libros.filter((l) => seleccion.has(String(l.id)));
+  }
+
+  // Ventana de confirmación para borrar varios libros a la vez.
+  function confirmarBorrarVarios() {
+    const elegidos = librosSeleccionados().sort((a, b) => comparar(a.titulo, b.titulo));
+    if (!elegidos.length) return;
+    const muestra = elegidos.slice(0, 8);
+    const fondo = document.createElement("div");
+    fondo.className = "dialogo-fondo";
+    fondo.innerHTML = `
+      <div class="tarjeta dialogo" role="alertdialog" aria-modal="true" aria-labelledby="dlg-titulo">
+        <h2 id="dlg-titulo">¿Borrar ${plural(elegidos.length, "libro", "libros")}?</h2>
+        <ul class="dialogo-lista">${muestra.map((l) => `<li>${esc(l.titulo)}${l.autor ? ` <span class="suave">· ${esc(l.autor)}</span>` : ""}</li>`).join("")}
+          ${elegidos.length > muestra.length ? `<li class="suave">… y ${elegidos.length - muestra.length} más</li>` : ""}</ul>
+        <p><strong>No se puede deshacer.</strong> Si quieres tenerlos guardados por si acaso, cancela y pulsa antes «Copia de seguridad».</p>
+        <div class="acciones">
+          <button type="button" id="dlg-si" class="boton boton-peligro-lleno">Sí, borrar ${plural(elegidos.length, "libro", "libros")}</button>
+          <button type="button" id="dlg-no" class="boton">Cancelar</button>
+        </div>
+      </div>`;
+    document.body.appendChild(fondo);
+    const cerrar = () => { fondo.remove(); document.removeEventListener("keydown", teclado); };
+    const teclado = (e) => { if (e.key === "Escape") cerrar(); };
+    document.addEventListener("keydown", teclado);
+    fondo.addEventListener("click", (e) => { if (e.target === fondo) cerrar(); });
+    document.getElementById("dlg-no").addEventListener("click", cerrar);
+    document.getElementById("dlg-no").focus();
+    document.getElementById("dlg-si").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true; btn.textContent = "Borrando…";
+      try {
+        await datos.borrarVarios(elegidos.map((l) => l.id));
+        await recargar();
+        cerrar();
+        avisar(`${plural(elegidos.length, "libro borrado", "libros borrados")}.`);
+        modoSeleccion = false;
+        seleccion.clear();
+        vistaLista(listaActual);
+      } catch (err) {
+        btn.disabled = false; btn.textContent = "Reintentar";
+        avisar("No se pudo borrar: " + (err.message || err), "error");
+      }
+    });
+  }
+
+  async function pasarABiblioteca(e) {
+    const elegidos = librosSeleccionados();
+    if (!elegidos.length) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await datos.cambiarVarios(elegidos.map((l) => l.id), { deseado: false });
+      await recargar();
+      avisar(`${plural(elegidos.length, "libro pasado", "libros pasados")} a tu biblioteca.`);
+      modoSeleccion = false;
+      seleccion.clear();
+      vistaLista("deseos");
+    } catch (err) {
+      btn.disabled = false;
+      avisar("No se pudo cambiar: " + (err.message || err), "error");
+    }
   }
 
   function filtrarYOrdenar() {
     const t = normal(filtros.texto.trim());
-    let r = libros.filter((l) => {
+    let r = deLaLista(listaActual).filter((l) => {
       if (filtros.autor && l.autor !== filtros.autor) return false;
       if (filtros.serie && l.serie !== filtros.serie) return false;
       if (filtros.anio && String(l.anio) !== String(filtros.anio)) return false;
@@ -320,30 +506,50 @@
     return l.numero_serie !== null && l.numero_serie !== undefined ? `${l.serie} · nº ${l.numero_serie}` : l.serie;
   }
 
+  function etiquetaEstado(l) {
+    if (esDeseo(l)) return `<span class="etiqueta etiqueta-deseo">★ Lo quiero</span>`;
+    return l.leido ? `<span class="etiqueta etiqueta-leido">✓ Leído</span>` : `<span class="etiqueta">Pendiente</span>`;
+  }
+
   function pintarResultados() {
+    const deseos = listaActual === "deseos";
+    const total = deLaLista(listaActual).length;
     const r = filtrarYOrdenar();
     const cont = document.getElementById("contador");
     const caja = document.getElementById("resultados");
-    cont.textContent = libros.length === 0 ? "" :
-      r.length === libros.length ? `${libros.length} ${libros.length === 1 ? "libro" : "libros"}` :
-      `${r.length} de ${libros.length} libros`;
+    cont.textContent = total === 0 ? "" :
+      r.length === total ? plural(total, "libro", "libros") :
+      `${r.length} de ${plural(total, "libro", "libros")}`;
+    document.getElementById("btn-seleccionar").hidden = total === 0;
 
-    if (libros.length === 0) {
-      caja.innerHTML = `<div class="vacio"><p>Todavía no hay libros.</p><a href="#/nuevo" class="boton boton-principal">Añadir el primero</a></div>`;
+    // Solo cuentan como seleccionados los libros que se ven en pantalla.
+    const visibles = new Set(r.map((l) => String(l.id)));
+    for (const id of [...seleccion]) if (!visibles.has(id)) seleccion.delete(id);
+    contarSeleccion();
+
+    if (total === 0) {
+      caja.innerHTML = deseos
+        ? `<div class="vacio"><p>Tu lista de deseos está vacía.<br>Apunta aquí los libros que quieres leer y todavía no tienes.</p><a href="#/nuevo/deseo" class="boton boton-principal">+ Añadir a la lista de deseos</a></div>`
+        : `<div class="vacio"><p>Todavía no hay libros.</p><a href="#/nuevo" class="boton boton-principal">Añadir el primero</a></div>`;
       return;
     }
     if (r.length === 0) {
       caja.innerHTML = `<div class="vacio"><p>Ningún libro coincide con la búsqueda.</p></div>`;
       return;
     }
-    caja.innerHTML = r.map((l, i) => `
-      <a class="tarjeta libro" href="#/libro/${encodeURIComponent(l.id)}" style="--tono:${tono(l)};--i:${Math.min(i, 20)}">
+    caja.innerHTML = r.map((l, i) => {
+      const id = String(l.id);
+      const marcado = seleccion.has(id);
+      return `
+      <a class="tarjeta libro${marcado ? " seleccionado" : ""}" href="#/libro/${encodeURIComponent(l.id)}" data-id="${esc(id)}"${modoSeleccion ? ` aria-pressed="${marcado}"` : ""} style="--tono:${tono(l)};--i:${Math.min(i, 20)}">
         <span class="inicial" aria-hidden="true">${esc(inicialTitulo(l.titulo))}</span>
+        <span class="casilla-sel" aria-hidden="true"></span>
         <h2>${esc(l.titulo)}</h2>
         ${l.serie ? `<p class="serie">${esc(textoSerie(l))}</p>` : ""}
         <p class="autor">${esc(l.autor || "Autor desconocido")}${l.anio ? ` · ${esc(l.anio)}` : ""}</p>
-        <p class="etiquetas">${l.leido ? `<span class="etiqueta etiqueta-leido">✓ Leído</span>` : `<span class="etiqueta">Pendiente</span>`}${l.notas ? `<span class="etiqueta etiqueta-nota" title="${esc(l.notas)}">${esc(l.notas.length > 24 ? l.notas.slice(0, 22) + "…" : l.notas)}</span>` : ""}</p>
-      </a>`).join("");
+        <p class="etiquetas">${etiquetaEstado(l)}${l.notas ? `<span class="etiqueta etiqueta-nota" title="${esc(l.notas)}">${esc(l.notas.length > 24 ? l.notas.slice(0, 22) + "…" : l.notas)}</span>` : ""}</p>
+      </a>`;
+    }).join("");
   }
 
   function buscar(id) {
@@ -354,23 +560,26 @@
     const l = buscar(id);
     if (!l) { app.innerHTML = `<p class="vacio">No se encontró el libro. <a href="#/">Volver a la lista</a></p>`; return; }
     const pj = l.personajes || [];
+    const deseo = esDeseo(l);
+    const volver = deseo ? "#/deseos" : "#/";
     const otrosDeSerie = l.serie
       ? libros.filter((o) => o.serie === l.serie && o.id !== l.id)
           .sort((a, b) => (a.numero_serie ?? 0) - (b.numero_serie ?? 0))
       : [];
 
     app.innerHTML = `
-      <p><a href="#/" class="volver">← Volver a la lista</a></p>
+      <p><a href="${volver}" class="volver">← Volver a ${deseo ? "la lista de deseos" : "la lista"}</a></p>
       <article class="tarjeta ficha" style="--tono:${tono(l)}">
         <h1>${esc(l.titulo)}</h1>
         <dl class="datos">
           ${l.autor ? `<div><dt>Autor</dt><dd>${esc(l.autor)}</dd></div>` : ""}
           ${l.serie ? `<div><dt>Serie</dt><dd>${esc(textoSerie(l))}</dd></div>` : ""}
           ${l.anio ? `<div><dt>Año de publicación</dt><dd>${esc(l.anio)}</dd></div>` : ""}
-          <div><dt>Estado</dt><dd>
+          ${deseo ? `<div><dt>Estado</dt><dd><span class="etiqueta etiqueta-deseo etiqueta-grande">★ En mi lista de deseos</span></dd></div>`
+          : `<div><dt>Estado</dt><dd>
             <button type="button" id="btn-estado" class="etiqueta etiqueta-boton ${l.leido ? "etiqueta-leido" : ""}" title="Pulsa para cambiar">
               ${l.leido ? "✓ Leído" : "Pendiente"}
-            </button></dd></div>
+            </button></dd></div>`}
         </dl>
         ${l.notas ? `<h2>Mis notas</h2>${parrafos(l.notas)}` : ""}
         <h2>Sinopsis</h2>
@@ -380,9 +589,10 @@
             <li><span class="inicial" aria-hidden="true">${esc((p.nombre || "?").trim().charAt(0).toUpperCase())}</span><strong>${esc(p.nombre || "Sin nombre")}</strong>${p.resumen ? `<div>${parrafos(p.resumen)}</div>` : ""}</li>`).join("")}</ul>`
           : `<p class="suave">Sin personajes.</p>`}
         ${otrosDeSerie.length ? `<h2>Más de la serie</h2><ul class="serie-lista">${otrosDeSerie.map((o) =>
-            `<li><a href="#/libro/${encodeURIComponent(o.id)}">${o.numero_serie != null ? esc(o.numero_serie) + ". " : ""}${esc(o.titulo)}</a></li>`).join("")}</ul>` : ""}
+            `<li><a href="#/libro/${encodeURIComponent(o.id)}">${o.numero_serie != null ? esc(o.numero_serie) + ". " : ""}${esc(o.titulo)}</a>${esDeseo(o) ? ` <span class="suave">(en la lista de deseos)</span>` : ""}</li>`).join("")}</ul>` : ""}
         <div class="acciones">
-          <a href="#/editar/${encodeURIComponent(l.id)}" class="boton boton-principal">Editar</a>
+          ${deseo ? `<button type="button" id="btn-tengo" class="boton boton-principal">✓ Ya lo tengo: pasar a mi biblioteca</button>` : ""}
+          <a href="#/editar/${encodeURIComponent(l.id)}" class="boton${deseo ? "" : " boton-principal"}">Editar</a>
           <button type="button" id="btn-borrar" class="boton boton-peligro">Borrar</button>
         </div>
         <div id="confirmar" class="confirmar" hidden>
@@ -392,7 +602,20 @@
         </div>
       </article>`;
 
-    document.getElementById("btn-estado").addEventListener("click", async (e) => {
+    if (deseo) document.getElementById("btn-tengo").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        await datos.guardar({ deseado: false }, l.id);
+        await recargar();
+        avisar("¡Bien! Ya está en tu biblioteca.");
+        vistaFicha(id);
+      } catch (err) {
+        e.currentTarget.disabled = false;
+        avisar("No se pudo cambiar: " + (err.message || err), "error");
+      }
+    });
+
+    if (!deseo) document.getElementById("btn-estado").addEventListener("click", async (e) => {
       e.currentTarget.disabled = true;
       try {
         await datos.guardar({ leido: !l.leido }, l.id);
@@ -414,7 +637,7 @@
         await datos.borrar(l.id);
         await recargar();
         avisar("Libro borrado.");
-        location.hash = "#/";
+        location.hash = volver;
       } catch (err) {
         e.target.disabled = false;
         avisar("No se pudo borrar: " + (err.message || err), "error");
@@ -431,16 +654,16 @@
       </div>`;
   }
 
-  function vistaFormulario(id) {
-    const l = id ? buscar(id) : { titulo: "", serie: "", numero_serie: "", autor: "", anio: "", sinopsis: "", personajes: [], leido: false, notas: "" };
+  function vistaFormulario(id, comoDeseo = false) {
+    const l = id ? buscar(id) : { titulo: "", serie: "", numero_serie: "", autor: "", anio: "", sinopsis: "", personajes: [], leido: false, notas: "", deseado: comoDeseo };
     if (!l) { app.innerHTML = `<p class="vacio">No se encontró el libro. <a href="#/">Volver a la lista</a></p>`; return; }
 
     const sugerencias = (campo) => unicos(campo).sort(comparar).map((v) => `<option value="${esc(v)}">`).join("");
 
     app.innerHTML = `
-      <p><a href="${id ? "#/libro/" + encodeURIComponent(id) : "#/"}" class="volver">← Cancelar</a></p>
+      <p><a href="${id ? "#/libro/" + encodeURIComponent(id) : comoDeseo ? "#/deseos" : "#/"}" class="volver">← Cancelar</a></p>
       <section class="tarjeta">
-        <h1>${id ? "Editar libro" : "Añadir libro"}</h1>
+        <h1 id="form-titulo">${id ? "Editar libro" : comoDeseo ? "Añadir a la lista de deseos" : "Añadir libro"}</h1>
         <form id="form-libro" class="formulario">
           <label>Título *
             <input type="text" name="titulo" required value="${esc(l.titulo)}">
@@ -463,6 +686,9 @@
           </div>
           <label>Sinopsis
             <textarea name="sinopsis" rows="6">${esc(l.sinopsis)}</textarea>
+          </label>
+          <label class="casilla casilla-deseo">
+            <input type="checkbox" name="deseado"${esDeseo(l) ? " checked" : ""}> ★ Lista de deseos: lo quiero leer, pero todavía no lo tengo
           </label>
           <label class="casilla">
             <input type="checkbox" name="leido"${l.leido ? " checked" : ""}> Ya lo he leído
@@ -498,7 +724,7 @@
       const libro = limpiarLibro({
         titulo: f.get("titulo"), autor: f.get("autor"), anio: f.get("anio"),
         serie: f.get("serie"), numero_serie: f.get("numero_serie"), sinopsis: f.get("sinopsis"),
-        leido: f.get("leido") === "on", notas: f.get("notas"),
+        leido: f.get("leido") === "on", deseado: f.get("deseado") === "on", notas: f.get("notas"),
         personajes: [...caja.querySelectorAll(".personaje")].map((d) => ({
           nombre: d.querySelector(".pj-nombre").value,
           resumen: d.querySelector(".pj-resumen").value,
@@ -517,6 +743,11 @@
       }
     });
 
+    if (!id) {
+      app.querySelector('input[name="deseado"]').addEventListener("change", (e) => {
+        document.getElementById("form-titulo").textContent = e.target.checked ? "Añadir a la lista de deseos" : "Añadir libro";
+      });
+    }
     app.querySelector('input[name="titulo"]').focus();
   }
 
@@ -579,11 +810,13 @@
       if (modo === "todos") leidos.forEach((l) => { l.leido = true; });
       if (modo === "ninguno") leidos.forEach((l) => { l.leido = false; });
 
-      const existentes = new Set(libros.map(claveLibro));
+      const existentes = new Map(libros.map((l) => [claveLibro(l), l]));
       const vistos = new Set();
       for (const l of leidos) {
         const k = claveLibro(l);
-        l._duplicado = existentes.has(k) ? "Ya está en tu biblioteca" : vistos.has(k) ? "Repetido en la carpeta" : null;
+        const ya = existentes.get(k);
+        l._deseo = ya && esDeseo(ya) && !vistos.has(k) ? ya : null;
+        l._duplicado = vistos.has(k) ? "Repetido en la carpeta" : ya && !l._deseo ? "Ya está en tu biblioteca" : null;
         vistos.add(k);
       }
       pintarRevision(leidos, ignorados, errores);
@@ -614,7 +847,7 @@
           <tbody>${lista.map((l, i) => `
             <tr class="${l._duplicado ? "repetido" : ""}" title="${esc(l._archivo)}">
               <td><input type="checkbox" class="imp-sel" data-i="${i}"${l._duplicado ? "" : " checked"} aria-label="Importar"></td>
-              <td>${esc(l.titulo)}${l._duplicado ? `<br><small class="suave">${esc(l._duplicado)}</small>` : ""}</td>
+              <td>${esc(l.titulo)}${l._duplicado ? `<br><small class="suave">${esc(l._duplicado)}</small>` : ""}${l._deseo ? `<br><small class="aviso-deseo">★ Estaba en tu lista de deseos: pasará a tu biblioteca</small>` : ""}</td>
               <td>${esc(l.autor || "")}</td>
               <td>${esc(l.serie || "")}${l.serie && l.numero_serie != null ? ` <small class="suave">nº ${esc(l.numero_serie)}</small>` : ""}</td>
               <td>${esc(l.anio || "")}</td>
@@ -640,12 +873,26 @@
     contar();
 
     document.getElementById("imp-guardar").addEventListener("click", async (e) => {
-      const elegidos = [...resultado.querySelectorAll(".imp-sel:checked")].map((c) => limpiarLibro(lista[Number(c.dataset.i)]));
-      if (!elegidos.length) return;
+      const marcados = [...resultado.querySelectorAll(".imp-sel:checked")].map((c) => lista[Number(c.dataset.i)]);
+      if (!marcados.length) return;
+      const nuevos = marcados.filter((l) => !l._deseo).map(limpiarLibro);
+      const deseos = marcados.filter((l) => l._deseo);
+      const elegidos = marcados;
       e.target.disabled = true;
       e.target.textContent = "Guardando…";
       try {
-        await datos.guardarVarios(elegidos);
+        if (nuevos.length) await datos.guardarVarios(nuevos);
+        // Los que estaban en la lista de deseos: se pasan a la biblioteca
+        // y se completan los datos que faltaban con los del epub.
+        for (const l of deseos) {
+          const viejo = l._deseo;
+          const nuevo = limpiarLibro(l);
+          const cambios = { deseado: false, leido: nuevo.leido || viejo.leido === true };
+          for (const c of ["serie", "numero_serie", "anio", "sinopsis"]) {
+            if ((viejo[c] === null || viejo[c] === undefined || viejo[c] === "") && nuevo[c] !== null) cambios[c] = nuevo[c];
+          }
+          await datos.guardar(cambios, viejo.id);
+        }
         await recargar();
         avisar(`Importados ${elegidos.length} libros.`);
         location.hash = "#/";
@@ -705,7 +952,8 @@
     window.scrollTo(0, 0);
     if (ruta[0] === "libro" && ruta[1]) return vistaFicha(decodeURIComponent(ruta[1]));
     if (ruta[0] === "editar" && ruta[1]) return vistaFormulario(decodeURIComponent(ruta[1]));
-    if (ruta[0] === "nuevo") return vistaFormulario(null);
+    if (ruta[0] === "nuevo") return vistaFormulario(null, ruta[1] === "deseo" || listaActual === "deseos");
+    if (ruta[0] === "deseos") return vistaLista("deseos");
     if (ruta[0] === "importar") return vistaImportar();
     return vistaLista();
   }
@@ -731,6 +979,10 @@
       menu.hidden = false;
       mostrar();
     } catch (err) {
+      if (/deseado/.test(err.message || "")) {
+        app.innerHTML = `<p class="error">Falta un paso de la actualización 2: ejecuta en Supabase el archivo <strong>actualizacion-2.sql</strong> y recarga la página.</p>`;
+        return;
+      }
       app.innerHTML = `<p class="error">Error al cargar los libros: ${esc(err.message || err)}</p>
         <p class="suave">Si acabas de crear el proyecto, comprueba que ejecutaste el archivo esquema.sql (paso 3 de la guía).
         Si llevas tiempo sin usar la web, puede que Supabase haya pausado el proyecto: entra en supabase.com y pulsa «Restore».</p>`;
