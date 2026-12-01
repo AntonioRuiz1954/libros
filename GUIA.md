@@ -19,6 +19,7 @@ Esta guía te lleva de cero a tener tu web funcionando en internet, gratis y sin
 | `js/config.js` | **El único archivo que tendrás que editar** (paso 5) |
 | `supabase/esquema.sql` | Crea la base de datos (paso 3) |
 | `supabase/actualizacion-1.sql` | Añade «Leído» y «Mis notas» a una base de datos ya creada |
+| `supabase/actualizacion-2.sql` | Añade la «Lista de deseos» a una base de datos ya creada |
 | `GUIA.md` | Esta guía |
 
 ---
@@ -208,3 +209,16 @@ Si ya tenías la web funcionando antes de esta actualización:
 1. **Supabase:** en **SQL Editor** → **New query**, pega el contenido de `supabase/actualizacion-1.sql` y pulsa **Run**. Debe salir «Success. No rows returned».
 2. **GitHub:** en tu repositorio `libros`, pulsa **Add file** → **Upload files** y arrastra el *contenido* de la carpeta de la actualización. **No** incluye `js/config.js`, así que tus claves no se tocan. Pulsa **Commit changes**.
 3. Espera un par de minutos, abre tu web y pulsa **Ctrl + F5**.
+
+## Actualización 2: cinco fichas por fila, «Lista de deseos» y borrar varios a la vez
+
+1. **Supabase:** en **SQL Editor** → **New query**, pega el contenido de `supabase/actualizacion-2.sql` y pulsa **Run**. Debe salir «Success. No rows returned». (Si el texto aparece traducido al español, desactiva el traductor de Chrome antes de pulsar Run.)
+2. **GitHub:** en tu repositorio `libros`, pulsa **Add file** → **Upload files** y arrastra el *contenido* de la carpeta `actualizacion-2`. **No** incluye `js/config.js`, así que tus claves no se tocan. Pulsa **Commit changes**.
+3. Espera un par de minutos, abre tu web y pulsa **Ctrl + F5**.
+
+Qué trae:
+
+- **Cinco fichas por fila** en pantallas anchas (en pantallas más pequeñas y en el móvil se colocan solas en menos columnas).
+- **Lista de deseos:** arriba hay dos pestañas, «Mi biblioteca» y «Lista de deseos». Para apuntar un libro que quieres y no tienes, entra en «Lista de deseos» y pulsa **+ Añadir libro**. Cuando lo consigas, abre su ficha y pulsa **Ya lo tengo**. Si importas una carpeta y uno de los libros estaba en la lista de deseos, pasa solo a tu biblioteca.
+- **Borrar varios a la vez:** pulsa **Seleccionar varios**, toca las fichas que quieras (se marcan con ✓) y pulsa **Borrar**. Antes de borrar, la web te enseña la lista y te pide confirmación. En la lista de deseos también puedes pasar varios a tu biblioteca de una vez con **Ya los tengo**.
+
